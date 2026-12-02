@@ -1,0 +1,11 @@
+import express from 'express';
+import cors from 'cors';
+import Database from 'better-sqlite3';
+const app=express(); app.use(cors()); app.use(express.json({limit:'2mb'}));
+const db=new Database('stage-cafe-pos.sqlite');
+db.exec(`CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, device_id TEXT NOT NULL, table_name TEXT NOT NULL, customer_name TEXT, items_json TEXT NOT NULL, total REAL NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);`);
+const insert=db.prepare(`INSERT INTO orders(id,device_id,table_name,customer_name,items_json,total,status,created_at,updated_at) VALUES(@id,@deviceId,@table,@name,@items,@total,@status,@createdAt,@updatedAt) ON CONFLICT(id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at`);
+app.get('/api/health',(_req,res)=>res.json({ok:true,service:'The Stage Cafe POS'}));
+app.post('/api/sync',(req,res)=>{const {deviceId,orders}=req.body||{};if(!deviceId||!Array.isArray(orders))return res.status(400).json({error:'deviceId and orders are required'});const tx=db.transaction(list=>{for(const o of list){if(!o.id||!o.table||!Array.isArray(o.items))continue;insert.run({id:String(o.id),deviceId:String(deviceId),table:String(o.table),name:String(o.name||''),items:JSON.stringify(o.items),total:Number(o.total||0),status:String(o.status||'New'),createdAt:Number(o.createdAt||Date.now()),updatedAt:Date.now()})}});tx(orders);res.json({ok:true,accepted:orders.length});});
+app.get('/api/orders',(req,res)=>{const rows=db.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 500').all();res.json(rows.map(r=>({...r,items:JSON.parse(r.items_json)})));});
+const port=process.env.PORT||3000;app.listen(port,'0.0.0.0',()=>console.log(`Stage Cafe POS API listening on ${port}`));
